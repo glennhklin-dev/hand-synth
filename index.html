@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hand Synth">
+<meta name="theme-color" content="#121418">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Hand Synth</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="cam"></canvas>
+
+  <!-- chord card -->
+  <div id="chordCard" class="card">
+    <div class="row small"><span class="lbl">CHORD</span><span id="namesTag" class="orange"></span><span id="mutedTag" class="red">MUTED</span></div>
+    <div id="chordName">—</div>
+    <div id="chordInfo" class="orange small"></div>
+  </div>
+
+  <!-- calibration banner -->
+  <div id="calBanner" class="card hidden">
+    <div class="row small"><span id="calDots"></span><span id="calStep" class="lbl"></span>
+      <button id="calCancel" class="chip">Skip</button></div>
+    <div id="calInstr"></div>
+    <div id="calStatus" class="small"></div>
+    <div id="calBar"><div></div></div>
+  </div>
+
+  <div id="fps" class="small"></div>
+  <div id="topBtns">
+    <button id="chartBtn" class="round" title="Chord chart (h)">?</button>
+    <button id="gearBtn" class="round" title="Settings">&#9881;</button>
+  </div>
+
+  <div id="handL" class="hand card"></div>
+  <div id="handR" class="hand card"></div>
+
+  <canvas id="keys"></canvas>
+  <div id="toast" class="hidden"></div>
+</div>
+
+<!-- settings panel -->
+<aside id="panel">
+  <div class="panelHead"><b>Settings</b><button id="panelClose" class="round">&times;</button></div>
+  <section><div class="lbl">SOUND</div><div class="seg" id="sounds"></div></section>
+  <section class="line"><span>Octave</span>
+    <button class="sq" data-act="oct-">&minus;</button><b id="octVal" class="accent big">4</b><button class="sq" data-act="oct+">+</button></section>
+  <section class="line"><span>Volume</span>
+    <button class="sq" data-act="vol-">&minus;</button><div class="bar"><div id="volBar"></div></div><button class="sq" data-act="vol+">+</button></section>
+  <section class="line"><span>Transpose</span>
+    <button class="sq" data-act="tr-">&minus;</button><b id="trVal" class="big">0</b><button class="sq" data-act="tr+">+</button><span id="trKey" class="dim small"></span></section>
+  <section><div class="lbl">CHORD NAMES FOR</div><div class="seg" id="instrs"></div></section>
+  <section class="toggles">
+    <button class="tog" data-act="mute">Mute</button>
+    <button class="tog" data-act="smooth">Smooth voicing</button>
+    <button class="tog" data-act="mirror">Mirror view</button>
+    <button class="tog" data-act="swap">Swap hands</button>
+  </section>
+  <section class="toggles">
+    <button class="wide" data-act="calibrate">Calibrate</button>
+    <button class="wide" data-act="help">Chord chart</button>
+  </section>
+  <div class="dim small keys-help">Mac keys: 1-4 sound · [ ] octave · - = volume · m mute · h chart · s swap · f mirror · v smooth · c calibrate · , . transpose · n names · r reload</div>
+</aside>
+
+<!-- chord chart -->
+<div id="chart" class="modal hidden">
+  <div class="chartBody">
+    <h2>CHORD CHART</h2>
+    <div class="cols">
+      <div><h3 class="cyan">RIGHT hand = ROOT</h3><div id="rootRows"></div></div>
+      <div><h3 class="yellow">LEFT hand = CHORD TYPE</h3><div id="typeRows"></div></div>
+    </div>
+    <p class="orange">Turn the BACK of your right hand to the camera = root down a half step (B&#9837;, E&#9837;, …)</p>
+    <p class="dim small">bars = Thumb Index Middle Ring Pinky · tap anywhere to close</p>
+  </div>
+</div>
+
+<!-- start / rotate -->
+<div id="start" class="modal">
+  <div class="startBody">
+    <h1>Hand Synth</h1>
+    <p class="dim">Right hand = root · Left hand = chord type</p>
+    <button id="startBtn" disabled>Loading hand model…</button>
+    <p id="startErr" class="red small"></p>
+  </div>
+</div>
+<div id="rotate" class="modal"><div class="startBody"><div class="big">&#8635;</div><p>Turn your phone sideways</p></div></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
