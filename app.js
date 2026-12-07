@@ -1,7 +1,7 @@
 // Hand Synth (web) — camera + MediaPipe hand tracking → chord → Web Audio.
 import { FilesetResolver, HandLandmarker } from "./vendor/mediapipe/vision_bundle.mjs";
-import * as E from "./engine.js";
-import { Synth } from "./audio.js";
+import * as E from "./engine.js?v=2";
+import { Synth } from "./audio.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const COL = { cyan: "#00dcff", yellow: "#ffd700", orange: "#ff8c00", accent: "#3caaff", dim: "#787d82", off: "#3c4046" };
@@ -105,6 +105,8 @@ function handCard(el, title, col, fing, badge) {
 }
 
 // ── keyboard ──
+if (!CanvasRenderingContext2D.prototype.roundRect)
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); };
 const kc = $("keys"), kx = kc.getContext("2d");
 function drawKeyboard(notes, octave, chord) {
   const dpr = devicePixelRatio || 1, W = kc.clientWidth, H = kc.clientHeight;
@@ -190,7 +192,16 @@ function revoice(force) {
 }
 
 let flatShown = false, fl = null, fr = null;
+let lastErr = "";
 function frame() {
+  try { frameBody(); }
+  catch (e) {
+    const m = (e && (e.message || e.name)) || String(e);
+    if (m !== lastErr) { lastErr = m; console.error(e); showErr("Frame error: " + m); }
+  }
+  requestAnimationFrame(frame);
+}
+function frameBody() {
   const nowMs = performance.now(), now = nowMs / 1000;
   let hands = [];
   if (landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
@@ -237,7 +248,7 @@ function frame() {
   if (S.transpose) info.push(`transposed ${S.transpose > 0 ? "+" : ""}${S.transpose}`);
   const it = info.join("  ·  "); if ($("chordInfo").textContent !== it) $("chordInfo").textContent = it;
   $("namesTag").textContent = ishift ? iname + " NAMES" : "";
-  $("fps").textContent = landmarker ? fps.toFixed(1) + " fps" : "";
+  $("fps").textContent = landmarker ? fps.toFixed(1) + " fps " + delegateUsed : "";
   // the root hand's card sits on the side of the screen where that hand shows up
   const rootName = S.swap ? "LEFT" : "RIGHT", typeName = S.swap ? "RIGHT" : "LEFT";
   const rightOnScreenRight = S.mirror;                     // raw feed: right hand is on screen-left unless mirrored
@@ -245,14 +256,21 @@ function frame() {
   handCard(rootOnRight ? $("handR") : $("handL"), rootName + " · root", COL.cyan, fl, fl ? (flat ? "back ♭" : "palm") : null);
   handCard(rootOnRight ? $("handL") : $("handR"), typeName + " · type", COL.yellow, fr, null);
   drawKeyboard(notes, S.octave, sounding);
-  schedule();
 }
 let lastHands = [];
-function schedule() {
-  requestAnimationFrame(frame);
-}
 
 // ── startup ──
+function showErr(m) { const b = $("errBar"); b.textContent = m; b.classList.remove("hidden"); }
+const status = (m) => { $("startStatus").textContent = m; };
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
+const ua = navigator.userAgent;
+const isAppleWebKit = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  || (/Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/.test(ua));
+const q = new URLSearchParams(location.search);
+// MediaPipe's GPU (WebGL) path is unreliable on Safari/iOS, so use the CPU (WASM) path there. Override: ?gpu=1 / ?cpu=1
+const DELEGATE = q.has("gpu") ? "GPU" : q.has("cpu") ? "CPU" : isAppleWebKit ? "CPU" : "GPU";
+let delegateUsed = DELEGATE;
+
 async function loadModel() {
   const fileset = await FilesetResolver.forVisionTasks(new URL("./vendor/mediapipe/wasm", import.meta.url).href);
   const opts = (delegate) => ({
@@ -260,26 +278,47 @@ async function loadModel() {
     runningMode: "VIDEO", numHands: 2,
     minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
   });
-  try { return await HandLandmarker.createFromOptions(fileset, opts("GPU")); }
-  catch (e) { console.warn("GPU delegate failed, using CPU", e); return await HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+  if (DELEGATE === "GPU") {
+    try { return await HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+    catch (e) { console.warn("GPU delegate failed, using CPU", e); }
+  }
+  delegateUsed = "CPU";
+  return await HandLandmarker.createFromOptions(fileset, opts("CPU"));
 }
-const modelP = loadModel().then((m) => { $("startBtn").disabled = false; $("startBtn").textContent = "Tap to start"; return m; })
-  .catch((e) => { $("startErr").textContent = "Couldn't load the hand model: " + e.message; throw e; });
+status("Loading hand model…");
+const modelP = loadModel().then((m) => { $("startBtn").disabled = false; $("startBtn").textContent = "Tap to start"; status(""); return m; })
+  .catch((e) => { $("startErr").textContent = "Couldn't load the hand model: " + (e.message || e); throw e; });
 
+let starting = false;
 $("startBtn").onclick = async () => {
+  if (starting) return; starting = true;
   $("startErr").textContent = "";
+  let step = "";
   try {
-    await synth.start();                                   // inside the tap: unlocks audio on iOS
+    step = "starting sound"; status("Starting sound…");
+    await withTimeout(synth.start(), 4000, "Sound start").catch((e) => console.warn(e));   // sound problems mustn't block the camera
+    step = "opening the camera"; status("Opening camera…");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-    video.srcObject = stream; await video.play();
-    landmarker = await modelP;
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
+    step = "starting the video"; status("Starting video…");
+    video.muted = true; video.playsInline = true; video.srcObject = stream;
+    await withTimeout(video.play(), 6000, "Video start");
+    await withTimeout(new Promise((r) => (video.videoWidth ? r() : video.addEventListener("loadedmetadata", r, { once: true }))), 6000, "Video size");
+    step = "loading the hand tracker"; status("Starting hand tracker…");
+    landmarker = await withTimeout(modelP, 30000, "Hand tracker");
+    step = "first detection"; status("Testing hand tracker…");
+    landmarker.detectForVideo(video, performance.now());     // warm-up here, so a failure shows a message
     $("start").classList.add("hidden");
+    $("fps").title = delegateUsed;
     if (!CAL.Left || !CAL.Right) cal.start();              // first run: calibrate (Skip to use defaults)
+    if (synth.ctx && synth.ctx.state !== "running") synth.ctx.resume().catch(() => {});
     synth.setNotes(notes);
   } catch (e) {
-    $("startErr").textContent = (e.name === "NotAllowedError" ? "Camera blocked — allow camera access for this site in Safari settings. " : "") + (e.message || e);
-  }
+    console.error(e);
+    status("");
+    $("startErr").textContent = `Stuck while ${step}: ` + (e.name === "NotAllowedError"
+      ? "camera blocked — allow camera access for this site in Settings › Safari › Camera." : (e.message || e));
+  } finally { starting = false; }
 };
 
 // coming back to the tab/app: iOS suspends audio, so ask for a tap if needed

@@ -18,7 +18,7 @@ button:active { filter: brightness(1.3); }
 .row { display: flex; gap: 10px; align-items: center; }
 
 #stage { position: fixed; inset: 0; }
-#video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+#video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 #cam { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--kh) - var(--sb)); }
 #keys { position: absolute; left: var(--sl); right: var(--sr); bottom: var(--sb); width: calc(100% - var(--sl) - var(--sr)); height: var(--kh); }
 
@@ -92,3 +92,5 @@ button:active { filter: brightness(1.3); }
 .mini i { width: 9px; border-radius: 4px; background: #3c4046; }
 .crow span { font-size: min(15px, 3.6vh); }
 .chartBody p { margin: 8px 0 0; }
+
+#errBar { position: absolute; left: 50%; bottom: calc(var(--kh) + var(--sb) + 100px); transform: translateX(-50%); max-width: 80vw; background: #8a1c1c; padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 6; }

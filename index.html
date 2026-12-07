@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Hand Synth</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="stage">
@@ -45,6 +45,7 @@
 
   <canvas id="keys"></canvas>
   <div id="toast" class="hidden"></div>
+  <div id="errBar" class="hidden"></div>
 </div>
 
 <!-- settings panel -->
@@ -89,12 +90,13 @@
   <div class="startBody">
     <h1>Hand Synth</h1>
     <p class="dim">Right hand = root · Left hand = chord type</p>
-    <button id="startBtn" disabled>Loading hand model…</button>
+    <button id="startBtn" disabled>Loading…</button>
+    <p id="startStatus" class="dim small"></p>
     <p id="startErr" class="red small"></p>
   </div>
 </div>
 <div id="rotate" class="modal"><div class="startBody"><div class="big">&#8635;</div><p>Turn your phone sideways</p></div></div>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

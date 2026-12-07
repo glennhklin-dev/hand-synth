@@ -1,5 +1,5 @@
 // Web Audio version of the Python synth: per-note oscillators + ADSR → one-pole lowpass → gain → soft clip.
-import { SOUNDS } from "./engine.js";
+import { SOUNDS } from "./engine.js?v=2";
 
 const mtof = (n) => 440 * 2 ** ((n - 69) / 12);
 
