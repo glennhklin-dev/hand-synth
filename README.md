@@ -7,3 +7,4 @@ Port of `~/synth/hand_synth_cam.py` (kept as the frozen backup).
 - Everything is local: MediaPipe Tasks Vision 1.3.0 (`vendor/`), hand model (`models/`), no CDN.
 - Calibration and settings are saved in the browser (localStorage), per device.
 - Files: `engine.js` gesture/chord/voicing logic · `audio.js` Web Audio synth · `app.js` camera, UI, calibration.
+- Expression: shake the left (type) hand for vibrato; move the right (root) hand nearer/further for louder/quieter. Both can be switched off in Settings.

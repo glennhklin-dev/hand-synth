@@ -1,7 +1,7 @@
 // Hand Synth (web) — camera + MediaPipe hand tracking → chord → Web Audio.
 import { FilesetResolver, HandLandmarker } from "./vendor/mediapipe/vision_bundle.mjs";
-import * as E from "./engine.js?v=2";
-import { Synth } from "./audio.js?v=2";
+import * as E from "./engine.js?v=3";
+import { Synth } from "./audio.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const COL = { cyan: "#00dcff", yellow: "#ffd700", orange: "#ff8c00", accent: "#3caaff", dim: "#787d82", off: "#3c4046" };
@@ -14,7 +14,7 @@ const LS_CAL = "handsynth.cal", LS_SET = "handsynth.settings";
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let CAL = load(LS_CAL, {});
 const S = Object.assign({ snd: 0, vol: 70, mute: false, octave: 4, transpose: 0, instr: 0,
-  smooth: false, mirror: true, swap: false }, load(LS_SET, {}));
+  smooth: false, mirror: true, swap: false, vib: true, dist: true }, load(LS_SET, {}));
 const saveSettings = () => { try { localStorage.setItem(LS_SET, JSON.stringify(S)); } catch {} };
 
 const synth = new Synth();
@@ -48,6 +48,8 @@ function action(k) {
   else if (k === "smooth") S.smooth = !S.smooth;
   else if (k === "mirror") S.mirror = !S.mirror;
   else if (k === "swap") S.swap = !S.swap;
+  else if (k === "vib") { S.vib = !S.vib; if (!S.vib) synth.setVibrato(0); }
+  else if (k === "dist") { S.dist = !S.dist; if (!S.dist) synth.setExpression(1); }
   else if (k === "help") $("chart").classList.toggle("hidden");
   else if (k === "calibrate") { $("panel").classList.remove("open"); cal.start(); }
   else if (k === "reload") location.reload();
@@ -93,14 +95,15 @@ $("typeRows").innerHTML = [["00000", "fist / no hand = major"], ["01000", "minor
   ["01001", "power chord  5"]].map(([p, l]) => `<div class="crow">${mini(p, COL.yellow)}<span>${l}</span></div>`).join("");
 
 // ── hand cards ──
-function handCard(el, title, col, fing, badge) {
+function handCard(el, title, col, fing, badge, meter) {
   const H = [30, 48, 56, 50, 38];
   const bars = [..."TIMRP"].map((n, i) => {
     const on = fing && fing[i] === "1";
     return `<i class="${on ? "up" : ""}" style="height:${on ? H[i] : 16}px;${on ? "background:" + col : ""}">${n}</i>`;
   }).join("");
   const b = badge ? `<span class="badge ${badge === "back ♭" ? "flat" : ""}">${badge}</span>` : "";
-  const html = `<div class="hd"><span style="color:${col}">${title}</span>${b}</div><div class="fingers">${bars}${fing ? "" : '<div class="ns">not seen</div>'}</div>`;
+  const m = meter ? `<div class="meter"><span>${meter[0]}</span><div><div style="width:${Math.round(meter[1] * 100)}%;background:${col}"></div></div></div>` : "";
+  const html = `<div class="hd"><span style="color:${col}">${title}</span>${b}</div><div class="fingers">${bars}${fing ? "" : '<div class="ns">not seen</div>'}</div>${m}`;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
 
@@ -191,7 +194,8 @@ function revoice(force) {
   return sounding;
 }
 
-let flatShown = false, fl = null, fr = null;
+let flatShown = false, fl = null, fr = null, exprGain = 1, vibDepth = 0;
+const shake = new E.ShakeMeter();
 let lastErr = "";
 function frame() {
   try { frameBody(); }
@@ -210,7 +214,7 @@ function frameBody() {
     const aspect = video.videoHeight / video.videoWidth;
     const entries = (res.landmarks || []).map((l) => E.toEntry(l, aspect));
     const rootHand = S.swap ? "Left" : "Right";
-    fl = null; fr = null;
+    fl = null; fr = null; let typeP = null, rootP = null;
     let rootEntry = null;
     if (cal.active) {
       cal.update(entries, now);
@@ -220,10 +224,15 @@ function frameBody() {
       const ident = identity.identify(entries.map((e) => e.lm), now, CAL);
       for (const [hand, lm] of Object.entries(ident)) {
         const f = E.fingersUp(lm, byLm.get(lm).P, hand, CAL, thumbPrev);
-        if (hand === rootHand) { fl = f; rootEntry = [lm, hand]; hands.push({ lm, col: COL.cyan, label: hand.toUpperCase() + " root" }); }
-        else { fr = f; hands.push({ lm, col: COL.yellow, label: hand.toUpperCase() + " type" }); }
+        if (hand === rootHand) { fl = f; rootEntry = [lm, hand]; rootP = byLm.get(lm).P; hands.push({ lm, col: COL.cyan, label: hand.toUpperCase() + " root" }); }
+        else { fr = f; typeP = byLm.get(lm).P; hands.push({ lm, col: COL.yellow, label: hand.toUpperCase() + " type" }); }
       }
     }
+    // expression: right(root) hand distance → volume, left(type) hand shake → vibrato
+    if (rootEntry) { const sz = E.palmSize(rootP); exprGain += (E.distanceGain(sz) - exprGain) * 0.3; }
+    if (S.dist) synth.setExpression(exprGain);
+    if (typeP) vibDepth = shake.update(typeP, now); else { shake.reset(); vibDepth = shake.decay(); }
+    if (S.vib) synth.setVibrato(vibDepth);
     if (rootEntry) {
       const c = E.palmDir(rootEntry[0], rootEntry[1], CAL);
       const target = c < -PALM_ON ? true : c > PALM_ON ? false : flat;
@@ -253,8 +262,9 @@ function frameBody() {
   const rootName = S.swap ? "LEFT" : "RIGHT", typeName = S.swap ? "RIGHT" : "LEFT";
   const rightOnScreenRight = S.mirror;                     // raw feed: right hand is on screen-left unless mirrored
   const rootOnRight = (rootName === "RIGHT") === rightOnScreenRight;
-  handCard(rootOnRight ? $("handR") : $("handL"), rootName + " · root", COL.cyan, fl, fl ? (flat ? "back ♭" : "palm") : null);
-  handCard(rootOnRight ? $("handL") : $("handR"), typeName + " · type", COL.yellow, fr, null);
+  handCard(rootOnRight ? $("handR") : $("handL"), rootName + " · root", COL.cyan, fl, fl ? (flat ? "back ♭" : "palm") : null,
+    S.dist ? ["🔊", exprGain] : null);
+  handCard(rootOnRight ? $("handL") : $("handR"), typeName + " · type", COL.yellow, fr, null, S.vib ? ["〰", vibDepth] : null);
   drawKeyboard(notes, S.octave, sounding);
 }
 let lastHands = [];

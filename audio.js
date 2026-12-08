@@ -1,5 +1,5 @@
 // Web Audio version of the Python synth: per-note oscillators + ADSR → one-pole lowpass → gain → soft clip.
-import { SOUNDS } from "./engine.js?v=2";
+import { SOUNDS } from "./engine.js?v=3";
 
 const mtof = (n) => 440 * 2 ** ((n - 69) / 12);
 
@@ -17,6 +17,10 @@ export class Synth {
       this.ctx = new AC({ latencyHint: "interactive" });
       const c = this.ctx;
       this.bus = c.createGain();
+      this.expr = c.createGain();                          // distance volume (1 = full)
+      this.lfo = c.createOscillator(); this.lfo.frequency.value = 5.5;
+      this.vibDepth = c.createGain(); this.vibDepth.gain.value = 0;   // in cents
+      this.lfo.connect(this.vibDepth); this.lfo.start();
       this.out = c.createGain();
       this.pre = c.createGain(); this.pre.gain.value = 1 / 3;   // shaper input domain is ±1 → covers ±3
       this.shaper = c.createWaveShaper();
@@ -71,7 +75,7 @@ export class Synth {
     const k = 1 - Math.exp((-2 * Math.PI * SOUNDS[this.snd][5]) / this.ctx.sampleRate);
     const f = this.ctx.createIIRFilter([k], [1, -(1 - k)]);
     if (this.filter) { this.bus.disconnect(); this.filter.disconnect(); }
-    this.bus.connect(f).connect(this.out);
+    this.bus.connect(f).connect(this.expr).connect(this.out);
     this.filter = f;
   }
 
@@ -92,6 +96,15 @@ export class Synth {
     for (const n of [...this.voices.keys()]) this._kill(n);   // rebuild held notes with the new sound
     this.setNotes(held);
   }
+  /** depth 0..1 → up to ±45 cents, rate 5–6.5 Hz (deeper = a bit faster, like a player). */
+  setVibrato(depth) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.vibDepth.gain.setTargetAtTime(45 * depth, t, 0.08);
+    this.lfo.frequency.setTargetAtTime(5 + 1.5 * depth, t, 0.2);
+  }
+  /** g 0..1, smoothed so it never clicks */
+  setExpression(g) { if (this.ctx) this.expr.gain.setTargetAtTime(g, this.ctx.currentTime, 0.06); }
   setVolume(v) { this.vol = v; this._applyGain(); }
   setMute(m) { this.mute = m; this._applyGain(); }
 
@@ -101,11 +114,11 @@ export class Synth {
     if (this.snd === 0) {               // Pad: two saws, second detuned ×1.006, averaged
       for (const mul of [1, 1.006]) {
         const o = c.createOscillator(), g = c.createGain();
-        o.type = "sawtooth"; o.frequency.value = f * mul; g.gain.value = 0.5;
+        o.type = "sawtooth"; o.frequency.value = f * mul; g.gain.value = 0.5; this.vibDepth.connect(o.detune);
         o.connect(g).connect(env); oscs.push(o);
       }
     } else {
-      const o = c.createOscillator(); o.setPeriodicWave(this.waves[this.snd]); o.frequency.value = f;
+      const o = c.createOscillator(); o.setPeriodicWave(this.waves[this.snd]); o.frequency.value = f; this.vibDepth.connect(o.detune);
       o.connect(env); oscs.push(o);
     }
     env.connect(this.bus);
@@ -141,7 +154,7 @@ export class Synth {
   _kill(n) {
     const v = this.voices.get(n); if (!v) return;
     if (v.stopTimer) clearTimeout(v.stopTimer);
-    v.oscs.forEach((o) => { try { o.stop(); } catch {} });
+    v.oscs.forEach((o) => { try { o.stop(); this.vibDepth.disconnect(o.detune); } catch {} });
     v.env.disconnect(); this.voices.delete(n);
   }
 

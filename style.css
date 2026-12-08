@@ -94,3 +94,6 @@ button:active { filter: brightness(1.3); }
 .chartBody p { margin: 8px 0 0; }
 
 #errBar { position: absolute; left: 50%; bottom: calc(var(--kh) + var(--sb) + 100px); transform: translateX(-50%); max-width: 80vw; background: #8a1c1c; padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 6; }
+.meter { display: flex; align-items: center; gap: 6px; margin: 4px 2px 2px; font-size: 11px; }
+.meter > div { flex: 1; height: 6px; border-radius: 3px; background: #3c4046; overflow: hidden; }
+.meter > div > div { height: 100%; transition: width .08s; }

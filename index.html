@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Hand Synth</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div id="stage">
@@ -64,6 +64,8 @@
     <button class="tog" data-act="smooth">Smooth voicing</button>
     <button class="tog" data-act="mirror">Mirror view</button>
     <button class="tog" data-act="swap">Swap hands</button>
+    <button class="tog" data-act="vib">Shake vibrato</button>
+    <button class="tog" data-act="dist">Distance volume</button>
   </section>
   <section class="toggles">
     <button class="wide" data-act="calibrate">Calibrate</button>
@@ -81,6 +83,7 @@
       <div><h3 class="yellow">LEFT hand = CHORD TYPE</h3><div id="typeRows"></div></div>
     </div>
     <p class="orange">Turn the BACK of your right hand to the camera = root down a half step (B&#9837;, E&#9837;, …)</p>
+    <p class="yellow">Shake your LEFT hand = vibrato &nbsp;·&nbsp; <span class="cyan">RIGHT hand nearer = louder, further = quieter</span></p>
     <p class="dim small">bars = Thumb Index Middle Ring Pinky · tap anywhere to close</p>
   </div>
 </div>
@@ -97,6 +100,6 @@
 </div>
 <div id="rotate" class="modal"><div class="startBody"><div class="big">&#8635;</div><p>Turn your phone sideways</p></div></div>
 
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

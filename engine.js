@@ -236,3 +236,36 @@ export function spell(ch, shift = 0) {
   }
   return out;
 }
+
+// ── expression (web-only additions) ──
+const PALM = [0, 5, 9, 13, 17];
+/** Palm size as a fraction of image width (wrist↔knuckles); doesn't change when fingers open or close. */
+export function palmSize(P) {
+  const d = (a, b) => Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]);
+  return (d(0, 5) + d(0, 17) + d(5, 17)) / 3 / 640;
+}
+/** Distance → 0..1 loudness: far (palm 7% of width) = quiet, near (20%) = full. Log scale feels even. */
+export const DIST = { far: 0.07, near: 0.20, floor: 0.12 };
+export function distanceGain(size) {
+  const x = Math.log(size / DIST.far) / Math.log(DIST.near / DIST.far);
+  const t = Math.max(0, Math.min(1, x));
+  return DIST.floor + (1 - DIST.floor) * t * t;          // squared: more control at the quiet end
+}
+/** Tracks how hard a hand is shaking. Speed is measured in palm-sizes per second, so distance doesn't matter. */
+export class ShakeMeter {
+  constructor() { this.prev = null; this.energy = 0; }
+  reset() { this.prev = null; }
+  /** returns vibrato depth 0..1 */
+  update(P, t) {
+    const c = [0, 1].map((k) => PALM.reduce((s, i) => s + P[i][k], 0) / PALM.length);
+    const size = palmSize(P) * 640;
+    let v = 0;
+    if (this.prev && t > this.prev.t) v = Math.hypot(c[0] - this.prev.c[0], c[1] - this.prev.c[1]) / size / (t - this.prev.t);
+    this.prev = { c, t };
+    v = Math.min(v, 20);                                   // ignore tracking jumps
+    this.energy += (v - this.energy) * (v > this.energy ? 0.35 : 0.08);   // rise fast, fade slower
+    return this.depth();
+  }
+  decay() { this.energy *= 0.9; return this.depth(); }
+  depth() { return Math.max(0, Math.min(1, (this.energy - 1.2) / (6 - 1.2))); }   // <1.2 palms/s = normal movement
+}
