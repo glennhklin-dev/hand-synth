@@ -1,7 +1,7 @@
 // Hand Synth (web) — camera + MediaPipe hand tracking → chord → Web Audio.
 import { FilesetResolver, HandLandmarker } from "./vendor/mediapipe/vision_bundle.mjs";
-import * as E from "./engine.js?v=3";
-import { Synth } from "./audio.js?v=3";
+import * as E from "./engine.js?v=4";
+import { Synth } from "./audio.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const COL = { cyan: "#00dcff", yellow: "#ffd700", orange: "#ff8c00", accent: "#3caaff", dim: "#787d82", off: "#3c4046" };
@@ -10,9 +10,10 @@ const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,1
 const PALM_ON = 0.4, PALM_HOLD = 4;
 
 // ── persisted state ──
-const LS_CAL = "handsynth.cal", LS_SET = "handsynth.settings";
+const LS_CAL = "handsynth.cal", LS_SET = "handsynth.settings", LS_DIST = "handsynth.dist";
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let CAL = load(LS_CAL, {});
+E.setDistRange(load(LS_DIST, null));
 const S = Object.assign({ snd: 0, vol: 70, mute: false, octave: 4, transpose: 0, instr: 0,
   smooth: false, mirror: true, swap: false, vib: true, dist: true }, load(LS_SET, {}));
 const saveSettings = () => { try { localStorage.setItem(LS_SET, JSON.stringify(S)); } catch {} };
@@ -24,6 +25,10 @@ const voicer = new E.Voicer();
 const thumbPrev = { Left: 0, Right: 0 };
 let toastTimer = null;
 const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), 2500); };
+const dcal = new E.DistCalibrator((r) => {
+  E.setDistRange(r); try { localStorage.setItem(LS_DIST, JSON.stringify(r)); } catch {}
+  toast("Distance range saved");
+});
 const cal = new E.Calibrator((res) => {
   CAL = res; try { localStorage.setItem(LS_CAL, JSON.stringify(res)); } catch {}
   thumbPrev.Left = thumbPrev.Right = 0; toast("Calibrated — saved");
@@ -51,7 +56,9 @@ function action(k) {
   else if (k === "vib") { S.vib = !S.vib; if (!S.vib) synth.setVibrato(0); }
   else if (k === "dist") { S.dist = !S.dist; if (!S.dist) synth.setExpression(1); }
   else if (k === "help") $("chart").classList.toggle("hidden");
-  else if (k === "calibrate") { $("panel").classList.remove("open"); cal.start(); }
+  else if (k === "calibrate") { $("panel").classList.remove("open"); dcal.cancel(); cal.start(); }
+  else if (k === "caldist") { $("panel").classList.remove("open"); cal.cancel(); S.dist = true; dcal.start(); }
+  else if (k === "resetdist") { try { localStorage.removeItem(LS_DIST); } catch {} E.setDistRange(null); toast("Distance range reset"); }
   else if (k === "reload") location.reload();
   saveSettings(); renderPanel(); revoice(true);
 }
@@ -59,7 +66,7 @@ const KEYMAP = { "1": "snd0", "2": "snd1", "3": "snd2", "4": "snd3", "[": "oct-"
   m: "mute", h: "help", s: "swap", f: "mirror", r: "reload", v: "smooth", c: "calibrate", ",": "tr-", ".": "tr+", n: "instr" };
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "Escape") { $("chart").classList.add("hidden"); $("panel").classList.remove("open"); if (cal.active) cal.cancel(); return; }
+  if (e.key === "Escape") { $("chart").classList.add("hidden"); $("panel").classList.remove("open"); if (cal.active) cal.cancel(); if (dcal.active) dcal.cancel(); return; }
   const a = KEYMAP[e.key]; if (a) { e.preventDefault(); action(a); }
 });
 
@@ -71,7 +78,7 @@ $("gearBtn").onclick = () => $("panel").classList.toggle("open");
 $("panelClose").onclick = () => $("panel").classList.remove("open");
 $("chartBtn").onclick = () => action("help");
 $("chart").onclick = () => $("chart").classList.add("hidden");
-$("calCancel").onclick = () => cal.cancel();
+$("calCancel").onclick = () => { cal.cancel(); dcal.cancel(); };
 $("stage").addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) $("panel").classList.remove("open"); });
 
 function renderPanel() {
@@ -102,7 +109,7 @@ function handCard(el, title, col, fing, badge, meter) {
     return `<i class="${on ? "up" : ""}" style="height:${on ? H[i] : 16}px;${on ? "background:" + col : ""}">${n}</i>`;
   }).join("");
   const b = badge ? `<span class="badge ${badge === "back ♭" ? "flat" : ""}">${badge}</span>` : "";
-  const m = meter ? `<div class="meter"><span>${meter[0]}</span><div><div style="width:${Math.round(meter[1] * 100)}%;background:${col}"></div></div></div>` : "";
+  const m = meter ? `<div class="meter"><span>${meter[0]}</span>${meter[2] ? '<b class="tick">far</b>' : ""}<div><div style="width:${Math.round(meter[1] * 100)}%;background:${col}"></div></div>${meter[2] ? '<b class="tick">near</b>' : ""}</div>` : "";
   const html = `<div class="hd"><span style="color:${col}">${title}</span>${b}</div><div class="fingers">${bars}${fing ? "" : '<div class="ns">not seen</div>'}</div>${m}`;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
@@ -166,18 +173,23 @@ function drawCam(hands) {
 
 // ── calibration banner ──
 function drawCal(now) {
-  $("calBanner").classList.toggle("hidden", !cal.active);
-  $("chordCard").classList.toggle("hidden", cal.active);
-  if (!cal.active) return;
-  const [, instr, need] = E.CAL_STEPS[cal.i];
-  $("calDots").innerHTML = E.CAL_STEPS.map((_, j) => `<i class="${j <= cal.i ? "on" : ""}"></i>`).join("");
-  $("calStep").textContent = `CALIBRATION  step ${cal.i + 1}/${E.CAL_STEPS.length}`;
+  const c = cal.active ? cal : dcal.active ? dcal : null;
+  $("calBanner").classList.toggle("hidden", !c);
+  $("chordCard").classList.toggle("hidden", !!c);
+  if (!c) return;
+  const steps = c === cal ? E.CAL_STEPS : dcal.steps(S.swap ? "LEFT" : "RIGHT");
+  const [, instr, need] = steps[c.i];
+  $("calDots").innerHTML = steps.map((_, j) => `<i class="${j <= c.i ? "on" : ""}"></i>`).join("");
+  $("calStep").textContent = `${c === cal ? "CALIBRATION" : "DISTANCE"}  step ${c.i + 1}/${steps.length}`;
   $("calInstr").textContent = instr;
   const st = $("calStatus"), bar = $("calBar").firstChild;
-  if (cal.msg && cal.phase === "wait") { st.textContent = cal.msg; st.className = "small warn"; bar.style.width = "0"; }
-  else if (cal.phase === "wait") { st.textContent = `waiting for ${need} hand${need > 1 ? "s" : ""}…`; st.className = "small"; bar.style.width = "0"; }
-  else if (cal.phase === "ready") { st.textContent = `get ready… ${Math.max(0, cal.READY - (now - cal.t)).toFixed(1)}`; st.className = "small ready"; bar.style.width = "0"; }
-  else { st.textContent = "hold still"; st.className = "small"; bar.style.width = Math.min(100, ((now - cal.t) / cal.CAPTURE) * 100) + "%"; }
+  const waitTxt = c === cal ? `waiting for ${need} hand${need > 1 ? "s" : ""}…` : `waiting for your ${S.swap ? "left" : "right"} hand…`;
+  if (c.msg && c.phase !== "capture") {
+    st.textContent = c.msg + (c.phase === "ready" ? ` · retrying in ${Math.max(0, c.READY - (now - c.t)).toFixed(1)}` : "");
+    st.className = "small warn"; bar.style.width = "0"; }
+  else if (c.phase === "wait") { st.textContent = waitTxt; st.className = "small"; bar.style.width = "0"; }
+  else if (c.phase === "ready") { st.textContent = `get ready… ${Math.max(0, c.READY - (now - c.t)).toFixed(1)}`; st.className = "small ready"; bar.style.width = "0"; }
+  else { st.textContent = "hold still"; st.className = "small"; bar.style.width = Math.min(100, ((now - c.t) / c.CAPTURE) * 100) + "%"; }
 }
 
 // ── chord → notes ──
@@ -194,7 +206,7 @@ function revoice(force) {
   return sounding;
 }
 
-let flatShown = false, fl = null, fr = null, exprGain = 1, vibDepth = 0;
+let flatShown = false, fl = null, fr = null, exprGain = 1, vibDepth = 0, distPos = 1;
 const shake = new E.ShakeMeter();
 let lastErr = "";
 function frame() {
@@ -229,7 +241,9 @@ function frameBody() {
       }
     }
     // expression: right(root) hand distance → volume, left(type) hand shake → vibrato
-    if (rootEntry) { const sz = E.palmSize(rootP); exprGain += (E.distanceGain(sz) - exprGain) * 0.3; }
+    const sz = rootEntry ? E.palmSize(rootP) : null;
+    if (sz != null) { exprGain += (E.distanceGain(sz) - exprGain) * 0.3; distPos += (E.distancePos(sz) - distPos) * 0.3; }
+    dcal.update(sz, now);
     if (S.dist) synth.setExpression(exprGain);
     if (typeP) vibDepth = shake.update(typeP, now); else { shake.reset(); vibDepth = shake.decay(); }
     if (S.vib) synth.setVibrato(vibDepth);
@@ -263,7 +277,7 @@ function frameBody() {
   const rightOnScreenRight = S.mirror;                     // raw feed: right hand is on screen-left unless mirrored
   const rootOnRight = (rootName === "RIGHT") === rightOnScreenRight;
   handCard(rootOnRight ? $("handR") : $("handL"), rootName + " · root", COL.cyan, fl, fl ? (flat ? "back ♭" : "palm") : null,
-    S.dist ? ["🔊", exprGain] : null);
+    S.dist ? ["🔊", distPos, true] : null);
   handCard(rootOnRight ? $("handL") : $("handR"), typeName + " · type", COL.yellow, fr, null, S.vib ? ["〰", vibDepth] : null);
   drawKeyboard(notes, S.octave, sounding);
 }

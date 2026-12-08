@@ -245,7 +245,11 @@ export function palmSize(P) {
   return (d(0, 5) + d(0, 17) + d(5, 17)) / 3 / 640;
 }
 /** Distance → 0..1 loudness: far (palm 7% of width) = quiet, near (20%) = full. Log scale feels even. */
-export const DIST = { far: 0.07, near: 0.20, floor: 0.12 };
+export const DIST_DEFAULT = { far: 0.07, near: 0.20 };
+export const DIST = { ...DIST_DEFAULT, floor: 0.12 };
+export function setDistRange(r) { Object.assign(DIST, r && r.near > r.far ? { near: r.near, far: r.far } : DIST_DEFAULT); }
+/** 0..1 position of a palm size inside the near/far range (for the meter). */
+export function distancePos(size) { return Math.max(0, Math.min(1, Math.log(size / DIST.far) / Math.log(DIST.near / DIST.far))); }
 export function distanceGain(size) {
   const x = Math.log(size / DIST.far) / Math.log(DIST.near / DIST.far);
   const t = Math.max(0, Math.min(1, x));
@@ -268,4 +272,35 @@ export class ShakeMeter {
   }
   decay() { this.energy *= 0.9; return this.depth(); }
   depth() { return Math.max(0, Math.min(1, (this.energy - 1.2) / (6 - 1.2))); }   // <1.2 palms/s = normal movement
+}
+
+/** 2-step distance calibration for the root hand: near, then far. Same timing as the main calibration. */
+export class DistCalibrator {
+  constructor(onDone) { this.READY = 1.5; this.CAPTURE = 1.5; this.active = false; this.onDone = onDone; this.msg = ""; }
+  steps(hand) {
+    return [["near", `Hold your ${hand} hand CLOSE — as close as you'll play`, 1],
+            ["far", `Now hold it FAR — as far away as you'll play`, 1]];
+  }
+  start() { this.active = true; this.i = 0; this.res = {}; this.msg = ""; this._reset(); }
+  cancel() { this.active = false; }
+  _reset() { this.phase = "wait"; this.t = 0; this.samples = []; }
+  /** size: root-hand palm size, or null when that hand isn't seen */
+  update(size, now) {
+    if (!this.active) return;
+    if (size == null) { this._reset(); return; }
+    if (this.phase === "wait") { this.phase = "ready"; this.t = now; }
+    if (this.phase === "ready" && now - this.t > this.READY) { this.phase = "capture"; this.t = now; this.samples = []; }
+    if (this.phase !== "capture") return;
+    this.samples.push(size);
+    if (now - this.t > this.CAPTURE) {
+      const key = this.i === 0 ? "near" : "far";
+      this.res[key] = median(this.samples);
+      if (key === "far" && this.res.far > this.res.near * 0.7) {
+        this.msg = "far wasn't far enough from near — move your hand further back";
+        this._reset(); return;
+      }
+      this.msg = ""; this.i += 1; this._reset();
+      if (this.i === 2) { this.active = false; this.onDone && this.onDone(this.res); }
+    }
+  }
 }
