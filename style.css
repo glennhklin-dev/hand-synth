@@ -18,7 +18,8 @@ button:active { filter: brightness(1.3); }
 .row { display: flex; gap: 10px; align-items: center; }
 
 #stage { position: fixed; inset: 0; }
-#video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+#video { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--kh) - var(--sb)); object-fit: cover; pointer-events: none; }
+#keys { background: var(--bg); }
 #cam { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--kh) - var(--sb)); }
 #keys { position: absolute; left: var(--sl); right: var(--sr); bottom: var(--sb); width: calc(100% - var(--sl) - var(--sr)); height: var(--kh); }
 
