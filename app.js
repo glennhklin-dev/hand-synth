@@ -271,7 +271,7 @@ function frameBody() {
   if (S.transpose) info.push(`transposed ${S.transpose > 0 ? "+" : ""}${S.transpose}`);
   const it = info.join("  ·  "); if ($("chordInfo").textContent !== it) $("chordInfo").textContent = it;
   $("namesTag").textContent = ishift ? iname + " NAMES" : "";
-  $("fps").textContent = landmarker ? fps.toFixed(1) + " fps " + delegateUsed + (camLabel ? " · " + camLabel : "") : "";
+  $("fps").textContent = landmarker ? fps.toFixed(1) + " fps " + delegateUsed : "";
   // the root hand's card sits on the side of the screen where that hand shows up
   const rootName = S.swap ? "LEFT" : "RIGHT", typeName = S.swap ? "RIGHT" : "LEFT";
   const rightOnScreenRight = S.mirror;                     // raw feed: right hand is on screen-left unless mirrored
@@ -293,7 +293,7 @@ const isAppleWebKit = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && na
 const q = new URLSearchParams(location.search);
 // MediaPipe's GPU (WebGL) path is unreliable on Safari/iOS, so use the CPU (WASM) path there. Override: ?gpu=1 / ?cpu=1
 const DELEGATE = q.has("gpu") ? "GPU" : q.has("cpu") ? "CPU" : isAppleWebKit ? "CPU" : "GPU";
-let delegateUsed = DELEGATE, camLabel = "";
+let delegateUsed = DELEGATE;
 
 async function loadModel() {
   const fileset = await FilesetResolver.forVisionTasks(new URL("./vendor/mediapipe/wasm", import.meta.url).href);
@@ -322,17 +322,8 @@ $("startBtn").onclick = async () => {
     step = "starting sound"; status("Starting sound…");
     await withTimeout(synth.start(), 4000, "Sound start").catch((e) => console.warn(e));   // sound problems mustn't block the camera
     step = "opening the camera"; status("Opening camera…");
-    // Insist on the FRONT (selfie) camera — a plain "user" hint lets iPhones pick the back camera.
-    const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { exact: "user" }, ...size } }); }
-    catch (e) {
-      if (e.name === "NotAllowedError") throw e;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", ...size } });
-    }
-    const track = stream.getVideoTracks()[0], fm = track.getSettings().facingMode;
-    camLabel = fm === "environment" ? "BACK cam" : "";
-    if (fm === "environment") showErr("This is the back camera — the front camera couldn't be opened.");
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
     step = "starting the video"; status("Starting video…");
     video.muted = true; video.playsInline = true; video.srcObject = stream;
     await withTimeout(video.play(), 6000, "Video start");
